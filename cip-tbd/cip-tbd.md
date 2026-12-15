@@ -53,22 +53,6 @@ The key words MUST, MUST NOT, SHOULD, and MAY are to be interpreted as in RFC 21
 
 A wallet turns `(payload, descriptors)` into a description in the following steps. Each step is specified in the section named for it.
 
-```mermaid
-flowchart TD
-  input[Payload and descriptors] --> hashCheck{"Kind, scheme, and hash check"}
-  hashCheck -->|fails| rejected[ClearSigningError]
-  hashCheck -->|passes| roots[Read roots and index contracts]
-  roots --> bind[Bind descriptors by template identity]
-  bind --> trust{Signatures trusted}
-  trust -->|no| unverified[Root is unverified]
-  trust -->|yes| validate{Descriptor valid}
-  validate -->|no| invalid[Root is invalid]
-  validate -->|yes| selectEntry[Select create or exercise entry]
-  selectEntry --> resolve[Resolve paths and format values]
-  resolve --> fillIntent[Fill interpolated intent]
-  fillIntent --> result[One operation per root]
-```
-
 ### Definitions
 
 | Term | Definition |
