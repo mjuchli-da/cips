@@ -618,8 +618,76 @@ The first two are exercises on `ExternalPartyAmuletRules`, and the third is an e
 
 If the descriptor for the third root were unsigned, the first two operations would be unchanged and the third would be `unverified`, with the generic intent `Exercise Allocation_Withdraw on Splice.AmuletAllocationV2:AmuletAllocationV2` and no rows. If its sentence referred to a field the transaction lacked, it would be `unfilled`.
 
+### Compatibility
+
+The format does not name a synchronizer. The synchronizer is read from the prepared transaction, so one descriptor is reused across synchronizers. See [`context`](#context).
+
+Schema versions are immutable, and one list of descriptors may mix them. A wallet ignores a descriptor whose schema it does not support, so an older wallet fails closed on a newer document. See [Encoding and schema versions](#encoding-and-schema-versions).
+
+### Limitations
+
+A descriptor makes a transaction readable. It does not establish that the transaction is safe or correct. A wallet still validates and authorizes on its own, and it shows the limit of the interpretation.
+
+| Limitation | What remains true |
+| --- | --- |
+| Descriptor availability | A root is worded only when a matching descriptor is trusted and valid. Otherwise it stays visible through the safe fallback. |
+| Publisher trust | A valid signature shows who held the key. It does not show that the wording is accurate. |
+| Semantic correctness | Display rules do not check Daml behavior. |
+| Transaction context | Child nodes are worded only by the root whose choice created them. Under hashing scheme V4, `external_call_results` are covered the same way. |
+| Unsupported operations | A root that is not a create or an exercise, or an exercise whose contract cannot be read, stays visible as `indescribable`. |
+| Contract references | A contract ID is displayed as an identifier. Resolving it to another contract is deferred. See [Future Work](#future-work). |
+| Wallet presentation | How rows are laid out is the wallet's choice. The interpretation, the statuses, and the fallback are specified. |
+
+## API Evolution
+
+This section defines how the Clear Signing Descriptor Schema evolves after this CIP is accepted.
+
+### Versioning
+
+The schema artifact defined by this CIP **MUST** be versioned. This CIP specifies schema `0.1.0`. Each published version is an immutable JSON Schema document whose `$id` is its identity, as defined under [Encoding and schema versions](#encoding-and-schema-versions). Artifacts are maintained in the `api-specs/clear-signing/` directory of the [Canton wallet repository](https://github.com/canton-network/wallet).
+
+Descriptor authors **SHOULD** check that the schema version supports the features they use. A wallet **MUST** ignore a descriptor whose `$schema` it does not support.
+
+Which schema versions the `ClearSigner` package can read is a property of that package. Adding a version to `SUPPORTED_SCHEMA_VERSIONS` is a minor release of the package, and removing one is a major release.
+
+### Categories of Changes
+
+Schema changes fall into three categories:
+
+#### Editorial Changes
+
+Clarifications, wording updates, and other non-semantic improvements **MAY** be made at any time. These changes neither require a new schema version nor a CIP amendment.
+
+#### Non-Breaking Changes
+
+Backward-compatible modifications, such as optional fields that do not affect existing behavior, **MAY** be introduced in coordination with other wallet providers and descriptor authors. Such changes **SHOULD** result in a new minor version of the schema artifact, but do not require an amendment to this CIP.
+
+#### Breaking Changes
+
+Modifications that alter existing semantics, remove functionality, or introduce new mandatory behavior **MUST** be treated as breaking. Breaking changes **REQUIRE** an amendment to this CIP and publication of a new minor version of the schema artifact.
+
+### Guiding Principles
+
+Evolution of the schema **SHOULD** prioritize:
+
+- Long-term interoperability across independently written descriptors and the wallets that apply them
+- Stability of published versions
+- Minimization of breaking changes
+- Predictable upgrade paths for implementers
+
+This CIP governs the Clear Signing Descriptor Schema. Any change that alters normative behavior follows the process above.
+
 ## Rationale
 
+### Alignment with existing ecosystem standards
+
+[ERC-7730](https://eips.ethereum.org/EIPS/eip-7730) separates a clear-signing descriptor from the transaction: human-readable intent, field formatting, and interpolated summaries. [EIP-712](https://eips.ethereum.org/EIPS/eip-712) is the typed-data foundation that descriptor sits on. Other ecosystems, including Solana instructions and Cosmos SDK messages, use different transaction shapes and do not define this kind of descriptor.
+
+A Canton prepared transaction is a tree of creates and exercises, identified by package, module, and entity, and a choice is often reached through an interface. This CIP keeps the ERC-7730 split and defines exact template identity, create and exercise matching on roots, interface-qualified choices, and a trust check that is not tied to one wallet or one distribution channel. Nested traversal and resolving contract references are deferred, as described under [Roots only, flat fields](#roots-only-flat-fields) and [Future Work](#future-work).
+
+### Minimal but sufficient scope
+
+The descriptor binds display definitions to one template identity and to the create and exercise roots of that template. Annotations integrated into the Daml language would couple presentation to the package that is signed. Embedding display metadata in Daml remains possible later. The `ClearSigner` interface applies descriptors and returns one description per root. It does not submit the transaction or decide that it is authorized.
 
 ### Exact binding and upgrades
 
@@ -645,6 +713,63 @@ The interface tells payloads apart by `kind`, and the descriptor `context` has o
 
 Localization is out of scope. All display strings are expected to be authored in English.
 
+## Alternatives Considered
+
+### Wallet-specific display logic
+
+Each wallet could hard-code a mapping from templates and choices to human-readable descriptions.
+
+**Advantages**
+
+- The wallet controls presentation and validation.
+- There is no descriptor to distribute or verify.
+
+**Disadvantages**
+
+- Every wallet implements the same mappings.
+- A wallet release is coupled to each application release.
+- A description written for one wallet does not travel to another.
+
+A descriptor lets the publisher of a template describe it once, for any wallet.
+
+### Raw prepared transaction display
+
+A wallet could show the prepared transaction as structured data and nothing else.
+
+**Advantages**
+
+- There is no descriptor and no publisher to trust.
+- The user sees the data that will be signed.
+
+**Disadvantages**
+
+- The user has to read package identifiers, choice names, and raw arguments.
+- Values that matter are nested, and an `Accept` often carries none of them in the choice argument.
+
+The raw transaction remains the inspection view and the safe fallback. It is the primary presentation when no trusted descriptor applies.
+
+### Application-provided display strings
+
+The application preparing the transaction could send a human-readable description beside it.
+
+**Advantages**
+
+- Simple for the application.
+- The text can be specific to that application.
+
+**Disadvantages**
+
+- The text can describe a different transaction from the one that will be signed.
+- There is no standard mapping from the text to the fields of the transaction.
+- Integrity and trust need a separate mechanism.
+
+A descriptor binds the wording to a template identity, and every displayed value is read from the transaction. The description is produced only when the transaction bytes hash to the value that will be signed.
+
+### Adopting ERC-7730 unchanged
+
+[ERC-7730](https://eips.ethereum.org/EIPS/eip-7730) already defines a portable clear-signing descriptor: intent, typed fields, interpolation, and a registry. That document describes Ethereum transactions. A Canton prepared transaction identifies a template by package, module, and entity, and a choice may be reached through an interface whose argument shape differs by version.
+
+This CIP keeps the split between the transaction and a separate descriptor. It defines template identity, root matching, interface-qualified choices, and the formats a wallet applies. Nested traversal of child nodes, resolving a contract ID to another contract, and a shared registry are deferred. See [Future Work](#future-work).
 
 ## Security Considerations
 
@@ -693,7 +818,13 @@ Discovery is independent of the descriptor format, and no single channel is requ
 
 Both are in the [Canton wallet repository](https://github.com/canton-network/wallet).
 
+### Related
+
+- [ERC-7730: Clear signing format for Ethereum](https://eips.ethereum.org/EIPS/eip-7730)
+- [EIP-712: Typed structured data hashing and signing](https://eips.ethereum.org/EIPS/eip-712)
+
 ## Change log
 
 * **2026-11-23**: Initial draft of the proposal.
 * **2026-12-08**: Restructured around the 0.1.0 descriptor schema and the `ClearSigner` interface, with verified examples.
+* **2026-12-16**: Restored the compatibility, limitations, schema-evolution, and alternatives sections from the initial draft, aligned with the 0.1.0 specification.
